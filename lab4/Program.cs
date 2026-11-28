@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -7,12 +7,10 @@ using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 
-class ParallelForTask6
+class FunctionalDecompositionTask6
 {
-    // Глобальная сумма, разделяемая между потоками
     private static double _globalSum;
 
-    // Замок критической секции
     private static readonly object SumLock = new object();
 
     static void Main()
@@ -41,28 +39,12 @@ class ParallelForTask6
 
         _globalSum = 0.0;
 
-        // ---- Распараллеливание цикла ----
-        // Каждый поток копит локальную сумму (thread-local),
-        // в глобальную попадает один раз в конце — через критическую секцию.
-        Parallel.For(
-            0,
-            points.Count,
-            () => 0.0,                          // localInit: локальная сумма потока
-            (i, state, localSum) =>             // body: накапливаем в локальную
-            {
-                Vector3 p = points[i];
-                localSum += p.X + p.Y + p.Z;
-                return localSum;
-            },
-            localSum =>                         // localFinally: критическая секция
-            {
-                lock (SumLock)
-                {
-                    _globalSum += localSum;
-                }
-            });
+        Task tX = Task.Run(() => SumCoordinate(points, p => (double)p.X));
+        Task tY = Task.Run(() => SumCoordinate(points, p => (double)p.Y));
+        Task tZ = Task.Run(() => SumCoordinate(points, p => (double)p.Z));
 
-        // Формула задачи 6: (Σx + Σy + Σz) / (3N)
+        Task.WaitAll(tX, tY, tZ);
+
         double result = _globalSum / (3.0 * points.Count);
 
         sw.Stop();
@@ -72,8 +54,19 @@ class ParallelForTask6
         Console.WriteLine($"Время работы алгоритма: {sw.Elapsed.TotalMilliseconds:F2} мс");
     }
 
-    // Парсинг с InvariantCulture — иначе на русской локали
-    // числа через точку (как их пишет генератор) не распарсятся.
+    private static void SumCoordinate(List<Vector3> points, Func<Vector3, double> selector)
+    {
+        double local = 0.0;
+        foreach (var p in points)
+            local += selector(p);
+
+        //Критическая секция
+        lock (SumLock)
+        {
+            _globalSum += local;
+        }
+    }
+
     static Vector3? ParsePoint(string line)
     {
         var parts = line.Split(new[] { ' ', '\t', ';', ',' },
